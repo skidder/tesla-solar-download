@@ -49,7 +49,7 @@ def download_tesla_data(email: str, debug: bool = False) -> bool:
     
     Returns True if successful, False otherwise.
     """
-    import teslapy
+    import fleet_client as teslapy
     from dateutil.parser import parse
     import pytz
     from datetime import timedelta

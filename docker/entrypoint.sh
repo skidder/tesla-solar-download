@@ -2,8 +2,13 @@
 set -e
 
 case "$1" in
+  register)
+    # One-time Fleet API partner registration (run after hosting your public key)
+    # Usage: docker compose run --rm tesla-solar register
+    exec python /app/register_partner.py
+    ;;
   auth)
-    # Interactive OAuth authentication - run once to get Tesla token
+    # Interactive OAuth authentication - run once to get a Fleet API token
     # Usage: docker compose run --rm -it tesla-solar auth
     exec python /app/tesla_solar_download.py --email "${TESLA_EMAIL:?TESLA_EMAIL must be set}"
     ;;
