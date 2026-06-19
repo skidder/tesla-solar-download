@@ -23,7 +23,7 @@ import traceback
 from datetime import datetime, timedelta
 
 import pytz
-import teslapy
+import fleet_client as teslapy
 from dateutil.parser import parse
 from retry import retry
 

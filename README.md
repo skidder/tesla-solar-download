@@ -6,13 +6,83 @@ This script will download your entire history of Tesla Solar power and energy da
 solar/battery/grid power data in 5 minute intervals, battery state of charge in 15 minute intervals,
 and daily totals for solar/home/battery/grid energy.
 
-The script is using the [unofficial Tesla API](https://tesla-api.timdorr.com/)
-and [TeslaPy](https://github.com/tdorssers/TeslaPy) library.  Data is stored in CSV files: one file per
+The script uses Tesla's [Fleet API](https://developer.tesla.com/docs/fleet-api)
+via a small stdlib-only client (`fleet_client.py`).  Data is stored in CSV files: one file per
 day for power, and one file per month for energy.  You can run the script repeatedly and it will only
 download new data.
 
+> **June 2026 migration note:** Tesla retired the legacy Owner API
+> (`owner-api.teslamotors.com`) that older versions of this project used via
+> TeslaPy. All energy endpoints now return 401/403 on that host, and old
+> `ownerapi` tokens are rejected by Fleet API (wrong JWT audience). This project
+> has been migrated to the Fleet API. If you are upgrading from an older
+> version, delete your old `cache.json` and complete the **Fleet API Setup**
+> below to re-authenticate.
+
 Note: if you're not comfortable running Python code and want better data exports from your Tesla solar/battery system,
 consider the [Netzero app](https://www.netzero.energy).
+
+## Fleet API Setup (required)
+
+Tesla's Fleet API requires a one-time setup before the container can pull data.
+
+### 1. Create a developer application
+
+1. Go to <https://developer.tesla.com> and create an application (free, tied to
+   your Tesla account).
+2. Request the **`energy_device_data`** scope (plus `openid offline_access`).
+3. Add a redirect URI (e.g. `https://localhost:8080/callback`).
+4. Note your **Client ID** and **Client Secret**.
+
+### 2. Host your application public key
+
+Generate an EC key pair and publish the public key on a domain you control:
+
+```bash
+openssl ecparam -name prime256v1 -genkey -noout -out private-key.pem
+openssl ec -in private-key.pem -pubout -out public-key.pem
+```
+
+Serve `public-key.pem` over HTTPS at exactly:
+
+```
+https://<your-domain>/.well-known/appspecific/com.tesla.3p.public-key.pem
+```
+
+Any static host works (Cloudflare Pages, GitHub Pages, S3, nginx).
+
+### 3. Configure credentials
+
+Add to your `.env` (see `env.example`):
+
+```bash
+TESLA_EMAIL=you@example.com
+TESLA_CLIENT_ID=...
+TESLA_CLIENT_SECRET=your-fleet-api-client-secret
+TESLA_DOMAIN=your-domain.com
+TESLA_REDIRECT_URI=https://localhost:8080/callback
+TESLA_SCOPES=openid offline_access energy_device_data
+```
+
+### 4. Register the partner account (one-time)
+
+```bash
+docker compose run --rm tesla-solar register
+```
+
+This proves ownership of your domain (via the hosted public key) to Tesla. A
+`200/201` means success. `HTTP 412` means the public key isn't reachable.
+
+### 5. Authenticate (one-time interactive login)
+
+```bash
+docker compose run --rm -it tesla-solar auth
+```
+
+Open the printed URL, log in to Tesla, approve the energy scope, then paste the
+resulting redirect URL back into the prompt. The token is cached to
+`/config/cache.json` and refreshed automatically thereafter. The scheduler and
+live poller will then run unattended.
 
 ## Installation
 

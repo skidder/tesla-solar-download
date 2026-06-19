@@ -29,7 +29,7 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 import pytz
-import teslapy
+import fleet_client as teslapy
 
 # Add project root to path
 sys.path.insert(0, str(Path(__file__).parent))
