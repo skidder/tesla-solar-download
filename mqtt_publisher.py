@@ -362,8 +362,52 @@ def get_latest_csv_data(csv_path: Path) -> Optional[dict]:
                 return last_row[0]
     except Exception as e:
         logger.error(f"Error reading {csv_path}: {e}")
-
     return None
+
+
+def get_latest_actual_csv_data(
+    csv_path: Path, timestamp_col: str = "timestamp"
+) -> Optional[dict]:
+    """Return the latest CSV row whose timestamp is at or before 'now'.
+
+    Tesla's CALENDAR_HISTORY_DATA returns the FULL day at 5-minute resolution
+    (midnight -> 23:55) even for the current, partial day. The not-yet-reached
+    intervals are written as zeros. The plain `get_latest_csv_data` grabs the
+    chronologically-last row, which for a partial day is a FUTURE zero interval
+    (e.g. 23:55 = 0W). Publishing that to MQTT overwrites the live poller's real
+    current value with 0 -- the "everything reads zero in HA" footgun.
+
+    This selector walks the file and keeps the last row whose parsed timestamp is
+    <= now, skipping the future zero-padding. Falls back to the final row if no
+    timestamp parses (degrades to old behavior rather than publishing nothing).
+    """
+    if not csv_path.exists():
+        return None
+
+    now = datetime.now()
+    chosen = None
+    last_row = None
+    try:
+        with open(csv_path, "r") as f:
+            for row in csv.DictReader(f):
+                last_row = row
+                raw = row.get(timestamp_col, "")
+                ts = None
+                for fmt in ("%Y-%m-%d %H:%M:%S", "%Y-%m-%dT%H:%M:%S"):
+                    try:
+                        ts = datetime.strptime(raw[:19], fmt)
+                        break
+                    except (ValueError, TypeError):
+                        continue
+                # Keep advancing while the row is at or before now. Rows are in
+                # chronological order, so the last such row is the current value.
+                if ts is None or ts <= now:
+                    chosen = row
+    except Exception as e:
+        logger.error(f"Error reading {csv_path}: {e}")
+        return None
+
+    return chosen if chosen is not None else last_row
 
 
 def get_all_csv_data(csv_path: Path) -> list[dict]:
@@ -453,7 +497,10 @@ def publish_all_data(publisher: MQTTPublisher, data_dir: Path):
         # Publish power data
         power_file = get_latest_power_file(data_dir, site_id)
         if power_file:
-            power_data = get_latest_csv_data(power_file)
+            # Use timestamp-aware selector: the CSV holds the full day with future
+            # intervals zero-padded, so the chronologically-last row is a future
+            # 0W reading that would clobber the live poller's value in HA.
+            power_data = get_latest_actual_csv_data(power_file)
             if power_data:
                 publisher.publish_power_data(site_id, power_data)
                 logger.info(f"  Published power data from {power_file.name}")
@@ -461,7 +508,7 @@ def publish_all_data(publisher: MQTTPublisher, data_dir: Path):
         # Publish SOE data
         soe_file = get_latest_soe_file(data_dir, site_id)
         if soe_file:
-            soe_data = get_latest_csv_data(soe_file)
+            soe_data = get_latest_actual_csv_data(soe_file)
             if soe_data:
                 publisher.publish_soe_data(site_id, soe_data)
                 logger.info(f"  Published SOE data from {soe_file.name}")
