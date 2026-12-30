@@ -218,6 +218,9 @@ def publish_mqtt(site_id, data, sun_status=None, energy_data=None):
             'soe': data['battery_soe'],
         })
 
+        # Publish grid status (Active/Inactive -> HA binary_sensor)
+        publisher.publish_grid_status(str(site_id), data)
+
         # Publish sun data
         if sun_status:
             publisher.publish_sun_data(str(site_id), sun_status)
@@ -237,7 +240,8 @@ def publish_mqtt(site_id, data, sun_status=None, energy_data=None):
             f'battery={data["battery_power"]:.0f}W '
             f'grid={data["grid_power"]:.0f}W '
             f'load={data["load_power"]:.0f}W '
-            f'soe={data["battery_soe"]:.1f}%'
+            f'soe={data["battery_soe"]:.1f}% '
+            f'grid_status={data.get("grid_status")}'
         )
 
     except Exception as e:
@@ -273,8 +277,12 @@ def publish_influxdb(site_id, data, sun_status=None, energy_data=None):
             .field('battery_power', float(data['battery_power']))
             .field('grid_power', float(data['grid_power']))
             .field('load_power', float(data['load_power']))
-            .time(ts)
         )
+        if str(data.get('grid_status', '')).lower() in ('active', 'inactive'):
+            power_point = power_point.field(
+                'grid_online', str(data['grid_status']).lower() == 'active'
+            )
+        power_point = power_point.time(ts)
         write_api.write(bucket=Config.INFLUXDB_BUCKET, record=power_point)
 
         # SOE data point
