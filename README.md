@@ -253,6 +253,9 @@ The following sensors are automatically created:
 **Battery:**
 - Battery State of Charge (%)
 
+**Binary sensors:**
+- Grid Status (ON = Tesla reports the grid `Active`; OFF = `Inactive`, i.e. the site is islanded and the Powerwall is supplying the house)
+
 **Energy (daily totals):**
 - Solar Energy Today (Wh)
 - Grid Energy Imported (Wh)

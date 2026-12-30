@@ -161,6 +161,17 @@ ENERGY_SENSORS = {
 }
 
 
+BINARY_SENSORS = {
+    "grid_status": {
+        "name": "Grid Status",
+        "device_class": "power",
+        "icon": "mdi:transmission-tower",
+        "payload_on": "ON",
+        "payload_off": "OFF",
+    },
+}
+
+
 class MQTTPublisher:
     """Publishes Tesla Solar data to MQTT broker."""
 
@@ -288,6 +299,28 @@ class MQTTPublisher:
 
             self._publish(discovery_topic, discovery_payload, retain=True)
 
+        # Binary sensors (e.g. Grid Status: ON = grid Active, OFF = Inactive/islanded)
+        for sensor_id, sensor_config in BINARY_SENSORS.items():
+            discovery_topic = (
+                f"{self.config.MQTT_DISCOVERY_PREFIX}/binary_sensor/"
+                f"tesla_solar_{site_id}/{sensor_id}/config"
+            )
+            state_topic = f"{self.config.MQTT_TOPIC_PREFIX}/{site_id}/{sensor_id}"
+
+            discovery_payload = {
+                "name": sensor_config["name"],
+                "unique_id": f"tesla_solar_{site_id}_{sensor_id}",
+                "state_topic": state_topic,
+                "payload_on": sensor_config["payload_on"],
+                "payload_off": sensor_config["payload_off"],
+                "icon": sensor_config["icon"],
+                "device": device_info,
+            }
+            if sensor_config["device_class"]:
+                discovery_payload["device_class"] = sensor_config["device_class"]
+
+            self._publish(discovery_topic, discovery_payload, retain=True)
+
         # Also publish availability topic
         availability_topic = f"{self.config.MQTT_TOPIC_PREFIX}/{site_id}/availability"
         self._publish(availability_topic, "online", retain=True)
@@ -317,6 +350,26 @@ class MQTTPublisher:
         if "timestamp" in data:
             topic = f"{self.config.MQTT_TOPIC_PREFIX}/{site_id}/soe_timestamp"
             self._publish(topic, data["timestamp"], retain=True)
+
+    def publish_grid_status(self, site_id: str, data: dict):
+        """Publish grid status: Tesla 'Active' -> ON, 'Inactive' -> OFF.
+
+        'Inactive' means the site is islanded (Powerwall supplying the house
+        with no grid connection). Unknown/empty values are skipped so the
+        binary sensor keeps its last known state instead of flapping.
+        """
+        status = str(data.get("grid_status", "")).strip().lower()
+        if status == "active":
+            value = "ON"
+        elif status == "inactive":
+            value = "OFF"
+        else:
+            logger.debug(
+                f"Grid status {data.get('grid_status')!r} not Active/Inactive; skipping publish"
+            )
+            return
+        topic = f"{self.config.MQTT_TOPIC_PREFIX}/{site_id}/grid_status"
+        self._publish(topic, value, retain=True)
 
     def publish_sun_data(self, site_id: str, data: dict):
         """Publish sun position and timing data."""
